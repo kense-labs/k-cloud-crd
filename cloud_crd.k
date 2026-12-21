@@ -7,20 +7,22 @@ struct Definition {
     name: u8[..253] = "", kind: u8[..63] = "", scope: u8[..16] = "", storage: u8[..63] = "", served: i64 = 0,
     uid:  u8[..128] = "", version: u8[..255] = "", established: bool = false,
 }
-fn crd_diagnostic(rc: i64) -> const u8[:] {
+inline fn crd_diagnostic(rc: i64) -> const u8[:] {
     if rc == 0 { return "ok"; } if rc == 409 { return "conflict, refresh snapshot"; } if rc > 0 { return "service refused"; }
     if rc == -3 { return "timeout, refetch before retry"; } if rc == -4 { return "invalid declaration"; }
     if rc == -5 { return "invalid versions or schema"; } if rc == -6 { return "snapshot or reply mismatch"; }
     if rc == -7 { return "names rejected or terminating"; } return "transport or size error";
 }
 fn label(s: const u8[:]) -> bool {
-    if s.len == 0 || s.len > 63 || s[0] == 45 || s[s.len - 1] == 45 { return false; }
+    let n = s.len;
+    if n == 0 || n > 63 || s[0] == 45 || s[n - 1] == 45 { return false; }
     for c in s { if !(c >= 97 && c <= 122) && !(c >= 48 && c <= 57) && c != 45 { return false; } } return true;
 }
 fn decode(p: crd_val::Pool&, text: const u8[:]) -> i64 {
-    if text.len == 0 || text.len > 1048576 || contains(text, 0) { return -1; }
+    if text.len == 0 || text.len > 1048576 { return -1; }
     var level = 0; var quoted = false; var escape = false;
     for c in text {
+        if c == 0 { return -1; }
         if quoted { if escape { escape = false; } else if c == 92 { escape = true; } else if c == 34 { quoted = false; } else if c < 32 { return -1; } }
         else if c == 34 { quoted = true; } else if c == 123 || c == 91 { level += 1; if level > 64 { return -1; } }
         else if c == 125 || c == 93 { level -= 1; if level < 0 { return -1; } }
@@ -34,7 +36,7 @@ fn inspect(p: const crd_val::Pool&, root: i64, out: Definition&) -> i64 {
     let name = crd_val::obj_get_str(p, meta, "name"); let group = crd_val::obj_get_str(p, spec, "group");
     let names = crd_val::obj_get(p, spec, "names"); let plural = crd_val::obj_get_str(p, names, "plural");
     let kind = crd_val::obj_get_str(p, names, "kind"); let scope = crd_val::obj_get_str(p, spec, "scope");
-    if name.len > 253 || !label(plural) || name != str(plural, ".", group) || !contains(group, 46) || ends_with(group, ".") || crd_val::obj_has(p, meta, "namespace") { return -4; }
+    if name.len > 253 || !label(plural) || name.len != plural.len + 1 + group.len || name[0..plural.len] != plural || name[plural.len] != 46 || name[plural.len + 1..] != group || !contains(group, 46) || ends_with(group, ".") || crd_val::obj_has(p, meta, "namespace") { return -4; }
     for part in split(group, 46) { if !label(part) { return -4; } }
     if kind.len == 0 || kind.len > 63 || !ascii::is_alpha(kind[0]) || (scope != "Namespaced" && scope != "Cluster") { return -4; }
     for c in kind { if !ascii::is_alnum(c) { return -4; } }
